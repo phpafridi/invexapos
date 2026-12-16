@@ -1,0 +1,30 @@
+// Touch mode, menu style and tours are remembered per login, not per browser.
+const { chromium } = require('playwright'); const { execSync } = require('child_process');
+const sql = (q) => execSync(`mysql -uroot app_e2e -N -e "${q.replace(/"/g, '\\"')}"`).toString().trim();
+const B = process.env.BASE_URL || 'http://localhost:3100'; const stamp = Date.now(); let pass = 0, fail = 0;
+const ok = (n, c, x = '') => { c ? pass++ : fail++; console.log((c ? 'PASS ' : 'FAIL ') + n + (x ? ' — ' + x : '')); };
+(async () => {
+  const br = await chromium.launch(); sql(`DELETE FROM tbl_login_attempt`);
+  const pc = await br.newContext(); const pp = await pc.newPage();
+  await pp.goto(`${B}/login/platform`, { waitUntil: 'networkidle' }); await pp.fill('input[name=email]', 'owner@platform.test'); await pp.fill('input[name=password]', 'PlatformPass123'); await pp.click('button[type=submit]'); await pp.waitForURL(u => u.pathname === '/platform', { timeout: 30000 });
+  const mk = async (n) => { const e = `pl${n}${stamp}@x.test`; await pp.request.post(`${B}/api/platform/tenants`, { data: { business_name: `PerLogin ${n} ${stamp}`, owner_email: e, password: 'ShopPass12345', plan_code: 'starter', trial_days: 14, business_type: 'superstore' } }); return [e, sql(`SELECT s.login_slug FROM tbl_shop s JOIN tbl_tenant t USING(tenant_id) WHERE t.owner_email='${e}'`)] };
+  const [ea, sa] = await mk('A'), [eb, sb] = await mk('B');
+  const c = await br.newContext({ viewport: { width: 1300, height: 900 } }); await c.addInitScript(() => { try { localStorage.setItem('invexa:look', '{"nav":"sidebar"}') } catch {} }); const p = await c.newPage();
+  const login = async (slug, em) => { await p.goto(`${B}/login/${slug}`, { waitUntil: 'networkidle' }); await p.fill('input[name=email]', em); await p.fill('input[name=password]', 'ShopPass12345'); await p.click('button[type=submit]'); await p.waitForURL(/dashboard/, { timeout: 30000 }); };
+  await login(sa, ea);
+  await p.goto(`${B}/dashboard/order-process/new-order`, { waitUntil: 'networkidle' }); await p.click('[data-testid=touch-toggle]'); await p.waitForSelector('[data-testid=touch-grid]');
+  await p.click('[data-testid=menu-mode-toggle]'); await p.waitForTimeout(500);
+  await p.click('[data-testid=look-button]'); await p.click('[data-testid=look-theme-ocean]'); await p.keyboard.press('Escape');
+  await p.evaluate(() => fetch('/api/auth/signout', { method: 'POST' })).catch(() => {});
+  await c.clearCookies();
+  await login(sb, eb);
+  await p.goto(`${B}/dashboard/order-process/new-order`, { waitUntil: 'networkidle' }); await p.waitForTimeout(1500);
+  ok('second account in the same browser starts with touch mode OFF', (await p.locator('[data-testid=touch-grid]').count()) === 0);
+  ok('…and with the default colours (Aurora), not the first account’s Ocean', (await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ix-a').trim())) === '#7C3AED');
+  ok('…and with the simple menu', /More options/.test(await p.locator('.sidebar-menu').first().textContent()));
+  await c.clearCookies(); await login(sa, ea);
+  await p.goto(`${B}/dashboard/order-process/new-order`, { waitUntil: 'networkidle' }); await p.waitForTimeout(1500);
+  ok('first account still has its Ocean colours', (await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ix-a').trim())) === '#2563EB');
+  ok('first account still has touch mode ON', (await p.locator('[data-testid=touch-grid]').count()) === 1);
+  console.log(`\n${pass} passed, ${fail} failed`); await br.close(); process.exit(fail ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });

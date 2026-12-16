@@ -1,0 +1,24 @@
+const { chromium } = require('playwright'); const { execSync } = require('child_process');
+const sql = (q) => execSync(`mysql -uroot app_e2e -N -e "${q}"`).toString().trim();
+(async () => {
+  sql(`DELETE FROM tbl_login_attempt`);
+  const EM = sql(`SELECT owner_email FROM tbl_tenant WHERE owner_email LIKE 'mbr%' ORDER BY tenant_id DESC LIMIT 1`);
+  const tid = sql(`SELECT tenant_id FROM tbl_tenant WHERE owner_email='${EM}'`); const slug = sql(`SELECT login_slug FROM tbl_shop WHERE tenant_id=${tid} LIMIT 1`);
+  sql(`UPDATE tbl_product SET status=1 WHERE tenant_id=${tid} AND product_name='Beef Pizza'`);
+  const br = await chromium.launch(); const c = await br.newContext({ viewport: { width: 1366, height: 900 } });
+  await c.addInitScript(() => { try { localStorage.setItem('invexa:tour:off', '1') } catch {} });
+  const p = await c.newPage(); await p.goto(`http://localhost:3100/login/${slug}`, { waitUntil: 'networkidle' });
+  await p.fill('input[name=email]', EM); await p.fill('input[name=password]', 'ShopPass12345'); await p.click('button[type=submit]'); await p.waitForURL(u => !u.pathname.startsWith('/login'));
+  await p.goto('http://localhost:3100/dashboard/restaurant/menu', { waitUntil: 'networkidle' }); await p.waitForTimeout(1500);
+  await p.screenshot({ path: process.argv[2] + '/mb_list.png' });
+  const pizza = sql(`SELECT product_id FROM tbl_product WHERE tenant_id=${tid} AND product_name='Beef Pizza'`);
+  await p.click(`[data-testid=mb-edit-${pizza}]`); await p.waitForTimeout(600);
+  await p.screenshot({ path: process.argv[2] + '/mb_form.png' });
+  await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+  await p.goto('http://localhost:3100/dashboard/restaurant/ingredients', { waitUntil: 'networkidle' }); await p.click('[data-testid=ks-tab-ready]'); await p.waitForTimeout(800);
+  await p.screenshot({ path: process.argv[2] + '/st_ready.png' });
+  await p.click('[data-testid=ks-tab-pur]'); await p.waitForTimeout(1200); await p.screenshot({ path: process.argv[2] + '/st_pur.png' });
+  await p.goto('http://localhost:3100/dashboard/restaurant', { waitUntil: 'networkidle' }); await p.locator('[data-testid=rest-table]').first().click(); await p.waitForTimeout(1500);
+  await p.screenshot({ path: process.argv[2] + '/pos_tiles.png' }); await p.click('text=Settings >> nth=-1').catch(() => {}); await p.waitForTimeout(300);
+  await br.close();
+})();

@@ -1,0 +1,1825 @@
+generator client {
+  provider = "prisma-client-js"
+  // standard location (node_modules/.prisma/client): Next.js keeps @prisma/client out of the bundle
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+
+// ---------------------------
+// Shops / Franchises
+// ---------------------------
+model tbl_shop {
+  shop_id       Int      @id @default(autoincrement())
+  shop_code     String   @unique @db.VarChar(30)
+  shop_name     String   @db.VarChar(150)
+  login_slug    String?  @unique @db.VarChar(50) // URL-safe id for this shop's own login page, e.g. /login/bara
+  address       String?  @db.Text
+  phone         String?  @db.VarChar(50)
+  email         String?  @db.VarChar(100)
+  is_head_office Boolean @default(false)
+  is_warehouse  Boolean  @default(false) // can send stock transfers to other shops, independent of Head Office
+  business_type String   @default("general") @db.VarChar(20) // see src/lib/businessTypes.ts
+  ingredient_stock Boolean @default(true) // kitchen / bakery: true = buy ingredients as stock and recipes use them up; false = ingredient bills are expenses
+  is_active     Boolean  @default(true)
+  tenant_id     Int?
+  tenant        tbl_tenant? @relation(fields: [tenant_id], references: [tenant_id])
+  created_at    DateTime @default(now()) @db.Timestamp(0)
+  updated_at    DateTime @updatedAt @db.Timestamp(0)
+
+  users             User[]
+  inventories       tbl_inventory[]
+  prices            tbl_product_price[]
+  purchases         tbl_purchase[]
+  orders            tbl_order[]
+  returns           tbl_return[]
+  damages           tbl_damage_product[]
+  ledgers           tbl_ledger[]
+  suppliers         tbl_supplier[]
+  customers         tbl_customer[]
+  business_profiles tbl_business_profile[]
+  printer_settings  tbl_printer_setting[]
+  special_offers    tbl_special_offer[]
+  tier_prices       tbl_tier_price[]
+  purchase_batches  tbl_purchase_batch[]
+  activity_logs     tbl_activity_log[]
+  tailor_orders     tbl_tailor_order[]
+  transfers_sent     tbl_stock_transfer[] @relation("TransferFrom")
+  transfers_received tbl_stock_transfer[] @relation("TransferTo")
+  grns                tbl_grn[]
+  fbr_setting         tbl_fbr_setting?
+  instalment_plans    tbl_instalment_plan[]
+  fbr_invoices        tbl_fbr_invoice[]
+
+  @@index([tenant_id])
+  @@map("tbl_shop")
+}
+
+// ---------------------------
+// Ledger
+// ---------------------------
+model tbl_ledger {
+  ledger_id       Int      @id @default(autoincrement())
+  shop_id         Int      @default(1)
+  ledger_name     String   @db.VarChar(100)
+  mobile_number   String   @db.VarChar(20)
+  email           String?  @db.VarChar(100)
+  address         String?  @db.Text
+  total_balance   Decimal  @default(0) @db.Decimal(15,2)
+  created_at      DateTime @default(now()) @db.Timestamp(0)
+  updated_at      DateTime @updatedAt @db.Timestamp(0)
+
+  shop         tbl_shop                 @relation(fields: [shop_id], references: [shop_id])
+  transactions tbl_ledger_transaction[]
+
+  @@unique([shop_id, mobile_number])
+  @@index([shop_id])
+  @@map("tbl_ledger")
+}
+
+model tbl_ledger_transaction {
+  transaction_id     Int      @id @default(autoincrement())
+  ledger_id          Int
+  transaction_type   String   @db.VarChar(20) // 'karz_leya' or 'karz_deya'
+  amount             Decimal  @db.Decimal(15,2)
+  description        String?  @db.Text
+  previous_balance   Decimal  @db.Decimal(15,2)
+  new_balance        Decimal  @db.Decimal(15,2)
+  reference_number   String?  @db.VarChar(100)
+  transaction_date   DateTime @default(now()) @db.Timestamp(0)
+  created_by         String   @db.VarChar(100)
+
+  ledger tbl_ledger @relation(fields: [ledger_id], references: [ledger_id])
+
+  @@map("tbl_ledger_transaction")
+}
+
+// ---------------------------
+// Countries
+// ---------------------------
+model countries {
+  idCountry   Int    @id @default(autoincrement())
+  countryCode String @default("") @db.Char(2)
+  countryName String @default("") @db.VarChar(45)
+
+  @@map("countries")
+}
+
+// ---------------------------
+// Attributes
+// ---------------------------
+model tbl_attribute {
+  attribute_id    Int    @id @default(autoincrement())
+  product_id      Int
+  attribute_name  String @db.VarChar(100)
+  attribute_value String @db.Text
+
+  product tbl_product @relation(fields: [product_id], references: [product_id])
+
+  tenant_id Int? // owning customer account (tbl_tenant); stamped automatically by the tenant-scoped client
+  @@index([tenant_id])
+  @@map("tbl_attribute")
+}
+
+model tbl_attribute_set {
+  attribute_set_id Int    @id @default(autoincrement())
+  attribute_name   String @db.VarChar(100)
+
+  tenant_id Int? // owning customer account (tbl_tenant); stamped automatically by the tenant-scoped client
+  @@index([tenant_id])
+  @@map("tbl_attribute_set")
+}
+
+// ---------------------------
+// Measurement Units (admin-managed)
+// ---------------------------
+model tbl_measurement_unit {
+  unit_id         Int      @id @default(autoincrement())
+  shop_id         Int?     // NULL = shared with every franchise; a value = private to that shop only (controlled by Head Office's Sync Settings)
+  unit_code       String   @db.VarChar(50)   // used as the stored value on tbl_product.measurement_units
+  unit_label      String   @db.VarChar(100)           // shown in dropdowns, e.g. "Meter", "Pieces"
+  is_packet_based Boolean  @default(false)             // true = triggers "pieces per packet" logic (replaces old hardcoded 'pieces' check)
+  sort_order      Int      @default(0)
+  is_active       Boolean  @default(true)
+  created_at      DateTime @default(now()) @db.Timestamp(0)
+  updated_at      DateTime @updatedAt @db.Timestamp(0)
+
+  @@unique([shop_id, unit_code])
+  tenant_id Int? // owning customer account (tbl_tenant); stamped automatically by the tenant-scoped client
+  @@index([tenant_id])
+  @@map("tbl_measurement_unit")
+}
+
+// ---------------------------
+// Business Profile
+// ---------------------------
+model tbl_business_profile {
+  business_profile_id Int     @id @default(autoincrement())
+  shop_id             Int     @default(1)
+  company_name        String  @db.VarChar(100)
+  logo                String? @db.VarChar(150)
+  favicon             String? @db.VarChar(150)
+  full_path           String? @db.VarChar(150)
+  email               String  @db.VarChar(100)
+  address             String  @db.Text
+  phone               String  @db.VarChar(100)
+  currency            String  @db.VarChar(100)
+  scale_barcode       String? @db.Text // JSON: weighing-scale barcode layout (Settings → Weighing Scale)
+  pay_accounts        String? @db.Text // JSON: where customers can send money (Easypaisa / JazzCash / bank) — shown in the rider app
+
+  shop tbl_shop @relation(fields: [shop_id], references: [shop_id])
+
+  @@index([shop_id])
+  @@map("tbl_business_profile")
+}
+
+// ---------------------------
+// Campaigns
+// ---------------------------
+model tbl_campaign {
+  campaign_id   Int      @id @default(autoincrement())
+  campaign_name String   @db.VarChar(128)
+  subject       String   @db.VarChar(128)
+  email_body    String   @db.Text
+  date          DateTime @default(now()) @db.Timestamp(0)
+  created_by    String   @db.VarChar(128)
+
+  results tbl_campaign_result[]
+
+  tenant_id Int? // owning customer account (tbl_tenant); stamped automatically by the tenant-scoped client
+  @@index([tenant_id])
+  @@map("tbl_campaign")
+}
+
+model tbl_campaign_result {
+  campaign_result_id Int      @id @default(autoincrement())
+  campaign_id        Int
+  campaign_name      String   @db.VarChar(128)
+  subject            String   @db.VarChar(128)
+  date               DateTime @default(now()) @db.Timestamp(0)
+  send_by            String   @db.VarChar(128)
+
+  campaign tbl_campaign @relation(fields: [campaign_id], references: [campaign_id])
+
+  @@map("tbl_campaign_result")
+}
+
+// ---------------------------
+// Category & Subcategory
+// ---------------------------
+model tbl_category {
+  category_id      Int      @id @default(autoincrement())
+  shop_id          Int?     // NULL = shared with every franchise; a value = private to that shop only
+  category_name    String   @db.VarChar(100)
+  created_datetime DateTime @default(now()) @db.Timestamp(0)
+
+  subcategories tbl_subcategory[]
+  products      tbl_product[]
+
+  tenant_id Int? // owning customer account (tbl_tenant); stamped automatically by the tenant-scoped client
+  @@index([tenant_id])
+  @@map("tbl_category")
+}
+
+model tbl_subcategory {
+  subcategory_id   Int      @id @default(autoincrement())
+  category_id      Int
+  shop_id          Int?     // NULL = shared with every franchise; a value = private to that shop only
+  subcategory_name String   @db.VarChar(100)
+  created_datetime DateTime @default(now()) @db.Timestamp(0)
+
+  category tbl_category  @relation(fields: [category_id], references: [category_id])
+  products tbl_product[]
+
+  tenant_id Int? // owning customer account (tbl_tenant); stamped automatically by the tenant-scoped client
+  @@index([tenant_id])
+  @@map("tbl_subcategory")
+}
+
+// ---------------------------
+// Customer
+// ---------------------------
+model tbl_customer {
+  customer_id   Int    @id @default(autoincrement())
+  shop_id       Int?   // NULL = shared with every franchise; a value = private to that shop only (controlled by Head Office's Sync Settings)
+  customer_code Int
+  customer_name String @db.VarChar(100)
+  email         String @db.VarChar(100)
+  phone         String @db.VarChar(100)
+  address       String @db.Text
+  discount      String @db.VarChar(100)
+
+  // Loyalty (gold card / points redemption)
+  is_gold_member Boolean @default(false)
+  loyalty_points  Int     @default(0)
+  card_number    String? @unique @db.VarChar(30) // scannable at checkout to select this customer instantly
+  card_active    Boolean @default(true) // separate from membership itself — lets a lost/stolen card be deactivated without losing membership or points
+
+  // Tailor measurements — one customer, one set of measurements, shared
+  // across every tailor order they place (was previously a separate
+  // tbl_tailor_customer table; unified here so a customer is a single
+  // record across the whole business, not siloed per module).
+  measurement_length        Decimal? @db.Decimal(5,2)
+  measurement_teera          Decimal? @db.Decimal(5,2)
+  measurement_chest          Decimal? @db.Decimal(5,2)
+  measurement_waist          Decimal? @db.Decimal(5,2)
+  measurement_hip            Decimal? @db.Decimal(5,2)
+  measurement_shoulder       Decimal? @db.Decimal(5,2)
+  measurement_sleeve_length  Decimal? @db.Decimal(5,2)
+  measurement_sleeve_round   Decimal? @db.Decimal(5,2)
+  measurement_neck           Decimal? @db.Decimal(5,2)
+  measurement_daman          Decimal? @db.Decimal(5,2)
+  measurement_shalwar_length Decimal? @db.Decimal(5,2)
+  measurement_bottom         Decimal? @db.Decimal(5,2)
+  measurement_notes          String?  @db.Text
+  custom_measurements        Json?    // admin-added measurement fields beyond the fixed 12 above — { field_key: value }
+
+  shop   tbl_shop?   @relation(fields: [shop_id], references: [shop_id])
+  orders tbl_order[]
+  tailor_orders tbl_tailor_order[]
+
+  @@unique([shop_id, email])
+  @@index([shop_id])
+  tenant_id Int?
+  @@unique([tenant_id, customer_code]) // owning customer account (tbl_tenant); stamped automatically by the tenant-scoped client
+  @@index([tenant_id])
+  @@map("tbl_customer")
+}
+
+// ---------------------------
+// Damage Product
+// ---------------------------
+model tbl_damage_product {
+  damage_product_id Int      @id @default(autoincrement())
+  shop_id           Int      @default(1)
+  product_id        Int
+  product_code      String   @db.VarChar(100)
+  product_name      String   @db.VarChar(127)
+  category          String   @db.VarChar(128)
+  qty               Decimal  @db.Decimal(10,1)  // CHANGED: (10,2) → (10,1)
+  note              String   @db.Text
+  decrease          Decimal  @default(0) @db.Decimal(10,1)  // CHANGED: (10,2) → (10,1)
+  date              String   @db.VarChar(100)
+
+  shop    tbl_shop    @relation(fields: [shop_id], references: [shop_id])
+  product tbl_product @relation(fields: [product_id], references: [product_id])
+
+  @@index([shop_id])
+  @@map("tbl_damage_product")
+}
+
+// ---------------------------
+// Inventory
+// ---------------------------
+model tbl_inventory {
+  inventory_id     Int      @id @default(autoincrement())
+  product_id       Int
+  shop_id          Int      @default(1)
+  product_quantity Decimal  @db.Decimal(12,3)  // grams for weighed goods
+  notify_quantity  Decimal? @db.Decimal(10,1)  // CHANGED: (10,2) → (10,1)
+
+  product tbl_product @relation(fields: [product_id], references: [product_id])
+  shop    tbl_shop    @relation(fields: [shop_id], references: [shop_id])
+
+  @@unique([product_id, shop_id])
+  @@map("tbl_inventory")
+}
+
+// ---------------------------
+// Invoice
+// ---------------------------
+model tbl_invoice {
+  invoice_id   Int      @id @default(autoincrement())
+  invoice_no   Int?
+  invoice_number String? @unique @db.VarChar(30) // e.g. "BARA01-INV-0001"
+  order_id     Int
+  invoice_date DateTime @default(now()) @db.Timestamp(0)
+
+  order tbl_order @relation(fields: [order_id], references: [order_id])
+
+  @@map("tbl_invoice")
+}
+
+// ---------------------------
+// Localization
+// ---------------------------
+model tbl_localization {
+  localization_id Int    @id @unique(map: "localization_id") @default(autoincrement())
+  currency        String @db.VarChar(50)
+
+  tenant_id Int? // owning customer account (tbl_tenant); stamped automatically by the tenant-scoped client
+  @@index([tenant_id])
+  @@map("tbl_localization")
+}
+
+// ---------------------------
+// Menu
+// ---------------------------
+model tbl_menu {
+  menu_id Int    @id @default(autoincrement())
+  label   String @db.VarChar(100)
+  link    String @db.VarChar(100)
+  icon    String @db.VarChar(100)
+  parent  Int
+  sort    Int
+
+  @@map("tbl_menu")
+}
+
+// ---------------------------
+// Orders & Order Details
+// ---------------------------
+model tbl_order {
+  order_id         Int      @id @default(autoincrement())
+  shop_id          Int      @default(1)
+  order_no         Int
+  order_number     String?  @unique @db.VarChar(30) // e.g. "BARA01-ORD-0001" — franchise code + sequence, replaces the raw timestamp for display
+  order_date       DateTime @default(now()) @db.Timestamp(0)
+  customer_id      Int
+  customer_name    String   @db.VarChar(128)
+  customer_email   String   @db.VarChar(100)
+  customer_phone   String   @db.VarChar(100)
+  customer_address String   @db.Text
+  shipping_address String   @db.Text
+  sub_total        Decimal  @db.Decimal(10,2)
+  discount         Decimal  @db.Decimal(10,2)
+  discount_amount  Decimal  @db.Decimal(10,2)
+  loyalty_points_redeemed  Int     @default(0) // separate from discount_amount — how much of the discount specifically came from a loyalty redemption, not a manual/customer discount
+  loyalty_discount_amount  Decimal @default(0) @db.Decimal(10,2)
+  total_tax        Decimal  @db.Decimal(10,2)
+  grand_total      Decimal  @db.Decimal(10,2)
+  refunded_total   Decimal  @default(0) @db.Decimal(10,2) // sum of tbl_return.refund_amount (paid value); net = grand_total - refunded_total
+  payment_method   String   @db.VarChar(100)
+  payment_ref      String   @db.VarChar(120)
+  pay_account_label String  @default("") @db.VarChar(200) // Easypaisa / bank account it was paid into (name + number at the time)
+  pay_note          String  @default("") @db.VarChar(500) // payment note — shown on screen, never printed
+  order_status     Int      @default(0)
+  note             String   @db.Text
+  sales_person     String   @db.VarChar(100)
+
+  shop     tbl_shop            @relation(fields: [shop_id], references: [shop_id])
+  customer tbl_customer        @relation(fields: [customer_id], references: [customer_id])
+  details  tbl_order_details[]
+  invoices tbl_invoice[]
+  returns  tbl_return[]
+
+  @@index([shop_id])
+  @@map("tbl_order")
+}
+
+model tbl_order_details {
+  order_details_id Int      @id @default(autoincrement())
+  product_id       Int
+  order_id         Int
+  product_code     String   @db.VarChar(200)
+  product_name     String   @db.VarChar(128)
+  product_quantity Decimal  @db.Decimal(12,3)  // grams for weighed goods
+  buying_price     Decimal  @db.Decimal(10,2)
+  selling_price    Decimal  @db.Decimal(10,2)
+  product_tax      Decimal  @db.Decimal(10,2)
+  sub_total        Decimal  @db.Decimal(10,2)
+  price_option     String   @db.VarChar(100)
+  serial_no        String?  @db.VarChar(300) // electronics: IMEI / serial number(s) sold on this line
+  warranty_until   DateTime? @db.Date       // electronics: warranty end, from the product's warranty months
+  warranty_label   String?  @db.VarChar(80) // e.g. "1 year warranty", "6 months guarantee" (as sold)
+
+  order   tbl_order   @relation(fields: [order_id], references: [order_id])
+  product tbl_product @relation(fields: [product_id], references: [product_id])
+
+  @@map("tbl_order_details")
+}
+
+// ---------------------------
+// Product & Related Tables
+// ---------------------------
+model tbl_product {
+  product_id        Int       @id @default(autoincrement())
+  shop_id           Int?      // NULL = shared with every franchise (current default behavior); a value = private to that shop only, when Head Office turns off product sync
+  product_code      String    @db.VarChar(100)
+  product_name      String    @db.VarChar(100)
+  product_note      String    @db.Text
+  status            Int?      @default(1) @db.TinyInt
+  category_id       Int       // direct category assignment — the real, primary classification
+  subcategory_id    Int?      // optional, finer-grained grouping within a category — not required
+  barcode_path      String    @db.VarChar(300)
+  barcode           String    @db.VarChar(100)
+  scale_code        String?   @db.VarChar(10) // weighing-scale item code (PLU) printed in scale barcodes
+  sku               String?   @db.VarChar(100)
+  tax_id            Int
+  measurement_units String
+  made_here         Boolean   @default(false) // bakery: made in batches ("Today's baking" adds stock and uses ingredients), so a sale only takes the item off the shelf
+  packet_size       Decimal?  @db.Decimal(10,1) @default(0)  // CHANGED: (10,2) → (10,1)
+
+  category         tbl_category           @relation(fields: [category_id], references: [category_id])
+  subcategory      tbl_subcategory?       @relation(fields: [subcategory_id], references: [subcategory_id])
+  tax              tbl_tax                @relation(fields: [tax_id], references: [tax_id])
+  attributes       tbl_attribute[]
+  damages          tbl_damage_product[]
+  inventories      tbl_inventory[]
+  images           tbl_product_image[]
+  prices           tbl_product_price[]
+  tags             tbl_product_tag[]
+  special_offers   tbl_special_offer[]
+  tier_prices      tbl_tier_price[]
+  order_details    tbl_order_details[]
+  purchase_details tbl_purchase_product[]
+  return_items     tbl_return_item[]
+  batches          tbl_purchase_batch[]
+  transfer_items   tbl_stock_transfer_item[]
+  grn_items        tbl_grn_item[]
+
+  expiration_date         DateTime? @db.Date
+  has_expiration          Boolean   @default(false)
+  days_before_expiry_alert Int?      @default(30)
+  warranty_months         Int       @default(0) // electronics: warranty given with each sale (0 = none)
+  warranty_type           String    @default("warranty") @db.VarChar(12) // warranty | guarantee
+  warranty_unit           String    @default("months") @db.VarChar(8)    // the period above (warranty_months) is in: days | months | years
+  warranty_terms          String    @default("") @db.VarChar(300)        // e.g. "Company warranty. Not for water / physical damage."
+
+  tenant_id Int? // owning customer account (tbl_tenant); stamped automatically by the tenant-scoped client
+  @@index([tenant_id])
+  @@map("tbl_product")
+
+  @@index([scale_code])
+}
+
+// ---------------------------
+// Product Images
+// ---------------------------
+model tbl_product_image {
+  product_image_id Int    @id @default(autoincrement())
+  product_id       Int
+  image_path       String @db.VarChar(300)
+  filename         String @db.VarChar(100)
+
+  product tbl_product @relation(fields: [product_id], references: [product_id])
+
+  @@map("tbl_product_image")
+}
+
+// ---------------------------
+// Product Price
+// ---------------------------
+model tbl_product_price {
+  product_price_id Int     @id @default(autoincrement())
+  product_id       Int
+  shop_id          Int     @default(1)
+  buying_price     Decimal @db.Decimal(12,4) // 4 decimals: ingredients are costed per gram / ml
+  selling_price    Decimal @db.Decimal(10,2)
+
+  product tbl_product @relation(fields: [product_id], references: [product_id])
+  shop    tbl_shop    @relation(fields: [shop_id], references: [shop_id])
+
+  @@unique([product_id, shop_id])
+  @@map("tbl_product_price")
+}
+
+// ---------------------------
+// Product Tag
+// ---------------------------
+model tbl_product_tag {
+  product_tag_id Int    @id @default(autoincrement())
+  product_id     Int
+  tag            String @db.VarChar(100)
+
+  product tbl_product @relation(fields: [product_id], references: [product_id])
+
+  @@map("tbl_product_tag")
+}
+
+// ---------------------------
+// Purchases & Purchase Products
+// ---------------------------
+model tbl_purchase {
+  purchase_id           Int      @id @default(autoincrement())
+  shop_id               Int      @default(1)
+  purchase_order_number String   @db.VarChar(50)
+  supplier_id           Int
+  supplier_name         String   @db.VarChar(128)
+  grand_total           Decimal  @db.Decimal(10,2)
+  purchase_ref          String   @db.VarChar(128)
+  payment_method        String   @db.VarChar(128)
+  payment_ref           String   @db.VarChar(128)
+  purchase_by           String   @db.VarChar(100)
+  datetime              DateTime @default(now()) @db.Timestamp(0)
+  discount              Decimal  @default(0) @db.Decimal(12,2)
+  amount_paid           Decimal  @default(0) @db.Decimal(12,2) // paid to the supplier so far
+  due_date              DateTime? @db.Date
+  note                  String?  @db.Text
+
+  shop     tbl_shop               @relation(fields: [shop_id], references: [shop_id])
+  supplier tbl_supplier           @relation(fields: [supplier_id], references: [supplier_id])
+  details  tbl_purchase_product[]
+  batches  tbl_purchase_batch[]
+
+  @@index([shop_id])
+  @@map("tbl_purchase")
+}
+
+model tbl_purchase_product {
+  purchase_product_id Int      @id @default(autoincrement())
+  product_id          Int
+  purchase_id         Int
+  product_code        String   @db.VarChar(100)
+  product_name        String   @db.VarChar(128)
+  qty                 Decimal  @db.Decimal(10,1)  // CHANGED: (10,2) → (10,1)
+  unit_price          Decimal  @db.Decimal(14,4)
+  sub_total           Decimal  @db.Decimal(10,2)
+
+  product  tbl_product  @relation(fields: [product_id], references: [product_id])
+  purchase tbl_purchase @relation(fields: [purchase_id], references: [purchase_id])
+
+  @@map("tbl_purchase_product")
+}
+
+// ---------------------------
+// Special Offer
+// ---------------------------
+model tbl_special_offer {
+  special_offer_id Int       @id @default(autoincrement())
+  product_id       Int
+  shop_id          Int       @default(1)
+  offer_price      Decimal?  @db.Decimal(10,2)
+  start_date       DateTime? @db.Date
+  end_date         DateTime? @db.Date
+
+  product tbl_product @relation(fields: [product_id], references: [product_id])
+  shop    tbl_shop    @relation(fields: [shop_id], references: [shop_id])
+
+  @@index([shop_id])
+  @@map("tbl_special_offer")
+}
+
+// ---------------------------
+// Supplier
+// ---------------------------
+model tbl_supplier {
+  supplier_id   Int    @id @default(autoincrement())
+  shop_id       Int?   // NULL = shared with every franchise; a value = private to that shop only (controlled by Head Office's Sync Settings)
+  warehouse_only Boolean @default(false) // when shop_id is NULL, restricts visibility to warehouse-flagged shops only (not regular franchises) — e.g. a bulk-goods supplier that only warehouses order from
+  company_name  String @db.VarChar(100)
+  supplier_name String @db.VarChar(100)
+  email         String @db.VarChar(100)
+  phone         String @db.VarChar(100)
+  address       String @db.Text
+
+  shop      tbl_shop?      @relation(fields: [shop_id], references: [shop_id])
+  purchases tbl_purchase[]
+
+  @@index([shop_id])
+  tenant_id Int? // owning customer account (tbl_tenant); stamped automatically by the tenant-scoped client
+  @@index([tenant_id])
+  @@map("tbl_supplier")
+}
+
+// ---------------------------
+// Tag (ADDED BACK)
+// ---------------------------
+model tbl_tag {
+  tag_id Int    @id @default(autoincrement())
+  tag    String @db.VarChar(100)
+
+  tenant_id Int? // owning customer account (tbl_tenant); stamped automatically by the tenant-scoped client
+  @@index([tenant_id])
+  @@map("tbl_tag")
+}
+
+// ---------------------------
+// Tax
+// ---------------------------
+model tbl_tax {
+  tax_id    Int     @id @default(autoincrement())
+  shop_id   Int?    // NULL = shared with every franchise; a value = private to that shop only
+  tax_title String  @db.VarChar(100)
+  tax_rate  Decimal @db.Decimal(10,2)
+  tax_type  Int
+
+  products tbl_product[]
+
+  tenant_id Int? // owning customer account (tbl_tenant); stamped automatically by the tenant-scoped client
+  @@index([tenant_id])
+  @@map("tbl_tax")
+}
+
+// ---------------------------
+// Tier Price
+// ---------------------------
+model tbl_tier_price {
+  tier_price_id  Int     @id @default(autoincrement())
+  product_id     Int
+  shop_id        Int     @default(1)
+  tier_price     Decimal @db.Decimal(10,2)
+  quantity_above Decimal @db.Decimal(10,1)  // CHANGED: (10,2) → (10,1)
+
+  product tbl_product @relation(fields: [product_id], references: [product_id])
+  shop    tbl_shop    @relation(fields: [shop_id], references: [shop_id])
+
+  @@index([shop_id])
+  @@map("tbl_tier_price")
+}
+
+// ---------------------------
+// Authentication & User
+// ---------------------------
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@unique([provider, providerAccountId])
+  @@map("account")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("session")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verificationtoken")
+}
+
+model User {
+  id             String      @id @default(cuid())
+  name           String?
+  email          String      @unique
+  emailVerified  DateTime?
+  image          String?
+  password       String?
+  flag           String?
+  is_active      Boolean     @default(true) // disabled instead of deleted — preserves the account and its audit trail history rather than erasing it
+  shop_id        Int?        // null = super admin / CEO, sees all shops
+  is_super_admin Boolean     @default(false)
+  is_platform_admin Boolean  @default(false) // SaaS owner (you): manages customers/billing at /platform — never a customer account
+  tenant_id      Int?        // which customer account this user belongs to (null only for platform admins)
+  two_factor_enabled Boolean  @default(false)
+  two_factor_secret  String?  @db.VarChar(255) // encrypted TOTP secret
+  two_factor_backup  String?  @db.Text         // JSON array of sha256 hashes of one-time backup codes
+  session_version    Int      @default(0)      // +1 = every open session of this user is logged out
+  password_changed_at DateTime? @db.Timestamp(0)
+  tenant         tbl_tenant? @relation(fields: [tenant_id], references: [tenant_id])
+  accounts       Account[]
+  sessions       Session[]
+  user_roles     User_role[]
+  shop           tbl_shop?   @relation(fields: [shop_id], references: [shop_id])
+
+  @@index([tenant_id])
+  @@map("user")
+}
+
+model User_role {
+  user_role_id Int    @id @default(autoincrement())
+  email        String
+  menu_name    String
+
+  user User @relation(fields: [email], references: [email], onDelete: Cascade)
+
+  @@index([email])
+  @@map("user_role")
+}
+// ---------------------------
+// Product Returns
+// ---------------------------
+model tbl_return {
+  return_id       Int      @id @default(autoincrement())
+  shop_id         Int      @default(1)
+  return_no       Int
+  order_id        Int
+  return_type     String   @db.VarChar(20)   // 'payment' or 'exchange'
+  refund_method   String?  @db.VarChar(30)   // 'cash' | 'card' | 'bank_transfer' | 'easypaisa' | 'jazzcash' | 'store_credit' — only set when return_type = 'payment'
+  refund_amount   Decimal  @default(0) @db.Decimal(10,2) // money actually given back, valued at what the customer paid (discount-proportional)
+  exchange_discount Decimal @default(0) @db.Decimal(10,2) // exchange only: discount given on the replacement goods
+  refund_deduction Decimal @default(0) @db.Decimal(10,2) // refund only: amount kept back from the refund (discount/deduction)
+  exchange_balance Decimal @default(0) @db.Decimal(10,2) // exchange only: difference settled in money — + customer paid extra, − refunded to the customer (method in refund_method)
+  return_date     DateTime @default(now()) @db.Timestamp(0)
+  note            String?  @db.Text
+  processed_by    String   @db.VarChar(100)
+
+  shop    tbl_shop         @relation(fields: [shop_id], references: [shop_id])
+  order   tbl_order        @relation(fields: [order_id], references: [order_id])
+  items   tbl_return_item[]
+
+  @@index([shop_id])
+  @@map("tbl_return")
+}
+
+model tbl_return_item {
+  return_item_id    Int     @id @default(autoincrement())
+  return_id         Int
+  product_id        Int
+  product_name      String  @db.VarChar(128)
+  product_code      String  @db.VarChar(100)
+  qty               Decimal @db.Decimal(12,3)
+  unit_price        Decimal @db.Decimal(10,2)
+  sub_total         Decimal @db.Decimal(10,2)
+  item_type         String  @db.VarChar(20)  // 'returned' or 'exchange'
+
+  return_record tbl_return  @relation(fields: [return_id], references: [return_id])
+  product       tbl_product @relation(fields: [product_id], references: [product_id])
+
+  @@map("tbl_return_item")
+}
+
+// ---------------------------
+// Printer Settings (admin-managed thermal printer name + layout)
+// ---------------------------
+model tbl_printer_setting {
+  printer_id       Int      @id @default(autoincrement())
+  shop_id          Int      @default(1)
+  printer_name     String   @db.VarChar(100)   // display/queue name of the thermal printer
+  paper_width_mm   Int      @default(80)       // 58 or 80
+  is_default       Boolean  @default(false)
+  layout_json      String   @db.Text           // JSON: header/footer text, show_logo, show_tax_breakdown, font_size, fields order, etc.
+  applies_to       String   @default("all") @db.VarChar(30) // 'all' | 'invoice' | 'receipt' | 'return' | 'purchase' | 'barcode'
+  created_at       DateTime @default(now()) @db.Timestamp(0)
+  updated_at       DateTime @updatedAt @db.Timestamp(0)
+
+  shop tbl_shop @relation(fields: [shop_id], references: [shop_id])
+
+  @@index([shop_id])
+  @@map("tbl_printer_setting")
+}
+
+// ---------------------------
+// Theme Settings (admin-managed page/UI colours)
+// ---------------------------
+model tbl_theme_setting {
+  theme_setting_id Int      @id @default(autoincrement())
+  setting_key      String   @db.VarChar(100) // e.g. 'color_primary', 'color_sidebar_bg', 'color_topbar_text'
+  setting_value    String   @db.VarChar(50)           // hex/rgb value
+  category         String   @default("general") @db.VarChar(50) // 'sidebar' | 'topbar' | 'buttons' | 'pages' | 'general'
+  label            String   @db.VarChar(150)          // human readable name shown in admin
+  updated_at       DateTime @updatedAt @db.Timestamp(0)
+
+  tenant_id Int?
+  @@unique([tenant_id, setting_key]) // owning customer account (tbl_tenant); stamped automatically by the tenant-scoped client
+  @@index([tenant_id])
+  @@map("tbl_theme_setting")
+}
+
+// ---------------------------
+// Sync Settings (Head Office controls which data types are shared
+// across every franchise vs. kept private to whichever shop created
+// them). Read by every relevant create/list action to decide whether a
+// new record gets shop_id = NULL (shared) or shop_id = <creating shop>
+// (private), and whether reads include other shops' shared rows.
+// ---------------------------
+model tbl_sync_setting {
+  sync_setting_id Int      @id @default(autoincrement())
+  data_type       String   @db.VarChar(50) // 'products' | 'categories' | 'tax_rules' | 'measurement_units' | 'tailor_data'
+  label           String   @db.VarChar(150)
+  is_synced       Boolean  @default(true) // true = shared across all franchises, false = private per shop
+  updated_at      DateTime @updatedAt @db.Timestamp(0)
+
+  tenant_id Int?
+  @@unique([tenant_id, data_type]) // owning customer account (tbl_tenant); stamped automatically by the tenant-scoped client
+  @@index([tenant_id])
+  @@map("tbl_sync_setting")
+}
+
+// ---------------------------
+// Notification Settings (SMTP + WhatsApp, for tailor order status
+// updates). A single global row — one business, one set of credentials.
+// ---------------------------
+model tbl_notification_config {
+  config_id              Int      @id @default(autoincrement())
+  notify_email_enabled    Boolean @default(false)
+  notify_whatsapp_enabled Boolean @default(false)
+  smtp_host               String? @db.VarChar(150)
+  smtp_port               Int?    @default(587)
+  smtp_secure             Boolean @default(false) // true = TLS/SSL
+  smtp_user               String? @db.VarChar(150)
+  smtp_password            String? @db.VarChar(255)
+  smtp_from_email         String? @db.VarChar(150)
+  smtp_from_name          String? @db.VarChar(150)
+  whatsapp_api_url        String? @db.VarChar(300) // generic webhook-style endpoint for whichever provider is used
+  whatsapp_api_token      String? @db.VarChar(500)
+  updated_at              DateTime @updatedAt @db.Timestamp(0)
+
+  tenant_id Int? // owning customer account (tbl_tenant); stamped automatically by the tenant-scoped client
+  @@index([tenant_id])
+  @@map("tbl_notification_config")
+}
+
+// Admin-customizable tailor style option lists (pocket styles, bain
+// styles, collar cuts, qurta styles, and the freeform style checkboxes)
+// — same idea as tbl_measurement_unit: instead of hardcoding the choices
+// in code, Head Office manages them here, same as Measurement Units.
+model tbl_tailor_style_option {
+  option_id    Int      @id @default(autoincrement())
+  option_group String   @db.VarChar(30) // 'pocket_style' | 'collar_style' | 'collar_cut' | 'qurta_style' | 'checkbox'
+  option_value String   @db.VarChar(50) // stored value, e.g. 'gol_bain'
+  option_label String   @db.VarChar(100) // shown to the user, e.g. 'Gol Bain'
+  sort_order   Int      @default(0)
+  is_active    Boolean  @default(true)
+  created_at   DateTime @default(now()) @db.Timestamp(0)
+
+  @@unique([tenant_id, option_group, option_value])
+  tenant_id Int? // owning customer account (tbl_tenant); stamped automatically by the tenant-scoped client
+  @@index([tenant_id])
+  @@map("tbl_tailor_style_option")
+}
+
+// ---------------------------
+// Tailor Module (per-shop garment orders with measurements & tracking)
+// ---------------------------
+model tbl_tailor_order {
+  tailor_order_id    Int      @id @default(autoincrement())
+  shop_id            Int
+  customer_id        Int
+  order_number       String   @db.VarChar(30) // shop-facing tracking code, e.g. "MLN-2-TLR-0001" — same brand-prefixed scheme as POS orders/invoices
+
+  garment_type    String   @db.VarChar(60)  // e.g. 'Shalwar Kameez', 'Kurta', 'Coat', 'Suit'
+  fabric_details  String?  @db.Text          // fabric provided by customer or shop, color, notes
+  quantity        Int      @default(1)
+
+  // Design/cut codes, matching common Pakistani tailor shop conventions
+  design_number String?  @db.VarChar(30)  // shop's internal design/cut code
+  size_1        String?  @db.VarChar(20)  // e.g. collar or cuff size code
+  size_2        String?  @db.VarChar(20)
+  pocket_style  String?  @db.VarChar(20)  // '1_side' | '2_side' | 'none'
+  collar_style  String?  @db.VarChar(20)  // 'gol_bain' | 'sida_bain' | 'half_bain' | 'gol_gala' | 'none'
+  collar_cut    String?  @db.VarChar(20)  // 'american' | 'english' | 'french' | 'none'
+  qurta_style   String?  @db.VarChar(20)  // 'qurta' | 'sida_daman' | 'none'
+  // Freeform checkbox-style options (large buttons, metal buttons, kaf dboty,
+  // kaj patti, 5 button, no label, shalwar zip, 2/no jeb, etc.) — kept as a
+  // flexible set rather than one column per option, since exact conventions
+  // vary shop to shop and this avoids a migration every time a shop wants a
+  // new option. Stored as {"option_key": true/false}.
+  style_options Json?
+
+  // Itemized charges — sum to `price`, kept separately so a shop can show
+  // the customer a breakdown the way the paper/software forms do.
+  tailoring_amount       Decimal @default(0) @db.Decimal(10,2)
+  extra_stitching_amount Decimal @default(0) @db.Decimal(10,2)
+  other_charges_amount   Decimal @default(0) @db.Decimal(10,2)
+  price           Decimal  @db.Decimal(10,2) // total — tailoring + extra stitching + other charges
+  advance_paid    Decimal  @default(0) @db.Decimal(10,2)
+
+  // Status workflow: received (order taken) → in_process (cutting/stitching)
+  // → ready (finished, awaiting pickup/delivery) → delivered → cancelled
+  status          String   @db.VarChar(20) @default("received")
+
+  order_date      DateTime @default(now()) @db.Timestamp(0)
+  promised_date   DateTime? @db.Date  // when it was promised to the customer
+  ready_date      DateTime? @db.Timestamp(0)
+  delivered_date  DateTime? @db.Timestamp(0)
+
+  // Delivery
+  delivery_method  String?  @db.VarChar(20) // 'pickup' | 'home_delivery'
+  delivery_address String?  @db.Text
+  delivery_phone   String?  @db.VarChar(30)
+  rider_name       String?  @db.VarChar(100)
+  tracking_note    String?  @db.Text // freeform: courier tracking number, rider notes, etc.
+
+  taken_by   String   @db.VarChar(100) // staff who took the order
+  notes      String?  @db.Text
+
+  created_at DateTime @default(now()) @db.Timestamp(0)
+  updated_at DateTime @updatedAt @db.Timestamp(0)
+
+  shop            tbl_shop            @relation(fields: [shop_id], references: [shop_id])
+  customer tbl_customer @relation(fields: [customer_id], references: [customer_id])
+  status_history  tbl_tailor_order_status_log[]
+
+  @@unique([shop_id, order_number])
+  @@index([shop_id])
+  @@index([shop_id, status])
+  @@map("tbl_tailor_order")
+}
+
+// Every status change is logged, so a customer's garment can be tracked
+// end-to-end and staff activity is auditable here too.
+model tbl_tailor_order_status_log {
+  status_log_id   Int      @id @default(autoincrement())
+  tailor_order_id Int
+  status          String   @db.VarChar(20)
+  note            String?  @db.Text
+  changed_by      String   @db.VarChar(100)
+  changed_at      DateTime @default(now()) @db.Timestamp(0)
+
+  tailor_order tbl_tailor_order @relation(fields: [tailor_order_id], references: [tailor_order_id])
+
+  @@map("tbl_tailor_order_status_log")
+}
+
+// ---------------------------
+// Warehouse: Inter-Franchise Stock Transfers & Billing
+// ---------------------------
+// Lets Head Office (or any shop) send stock to another shop — e.g. Head
+// Office acting as a central warehouse distributing to franchises. Each
+// transfer is its own internal invoice: it creates a balance the
+// receiving shop owes the sending shop, tracked independently of the
+// customer-facing ledger.
+model tbl_stock_transfer {
+  transfer_id     Int      @id @default(autoincrement())
+  transfer_number String   @db.VarChar(30) // e.g. "TRF-0001"
+  from_shop_id    Int
+  to_shop_id      Int
+
+  // pending (created, stock already deducted from sender) → received
+  // (destination confirmed receipt, stock added to their inventory)
+  // → cancelled (sender voided before receipt; stock restored to sender)
+  // 'restock' = normal stock movement, destination owes sender money.
+  // 'damage_return' = franchise shipping damaged goods back to a
+  // warehouse — no payment involved, and on receipt these units go into
+  // the warehouse's damage log instead of sellable inventory.
+  transfer_type   String   @default("restock") @db.VarChar(20)
+  damage_logged   Boolean  @default(false) // true once LogDamageReturnReceipt has run — prevents double-logging the same items
+
+  status          String   @default("pending") @db.VarChar(20)
+
+  total_amount    Decimal  @default(0) @db.Decimal(10,2) // what the destination owes the sender
+  amount_paid     Decimal  @default(0) @db.Decimal(10,2) // settled so far
+  notes           String?  @db.Text
+
+  created_by      String   @db.VarChar(100)
+  sent_date       DateTime @default(now()) @db.Timestamp(0)
+  received_date   DateTime? @db.Timestamp(0)
+
+  created_at      DateTime @default(now()) @db.Timestamp(0)
+  updated_at      DateTime @updatedAt @db.Timestamp(0)
+
+  from_shop tbl_shop @relation("TransferFrom", fields: [from_shop_id], references: [shop_id])
+  to_shop   tbl_shop @relation("TransferTo", fields: [to_shop_id], references: [shop_id])
+  items     tbl_stock_transfer_item[]
+  payments  tbl_stock_transfer_payment[]
+
+  @@unique([from_shop_id, transfer_number])
+  @@index([from_shop_id])
+  @@index([to_shop_id])
+  @@index([status])
+  @@map("tbl_stock_transfer")
+}
+
+model tbl_stock_transfer_item {
+  transfer_item_id Int     @id @default(autoincrement())
+  transfer_id      Int
+  product_id       Int
+  product_name     String  @db.VarChar(128) // denormalized snapshot at time of transfer
+  quantity         Decimal @db.Decimal(10,1)
+  unit_price       Decimal @db.Decimal(10,2)
+  sub_total        Decimal @db.Decimal(10,2)
+
+  transfer tbl_stock_transfer @relation(fields: [transfer_id], references: [transfer_id], onDelete: Cascade)
+  product  tbl_product        @relation(fields: [product_id], references: [product_id])
+
+  @@map("tbl_stock_transfer_item")
+}
+
+// Payments the receiving franchise makes toward settling a transfer's balance
+model tbl_stock_transfer_payment {
+  payment_id  Int      @id @default(autoincrement())
+  transfer_id Int
+  amount      Decimal  @db.Decimal(10,2)
+  method      String   @db.VarChar(30) // 'cash' | 'card' | 'bank_transfer' | 'easypaisa' | 'jazzcash'
+  note        String?  @db.Text
+  recorded_by String   @db.VarChar(100)
+  paid_at     DateTime @default(now()) @db.Timestamp(0)
+
+  transfer tbl_stock_transfer @relation(fields: [transfer_id], references: [transfer_id], onDelete: Cascade)
+
+  @@map("tbl_stock_transfer_payment")
+}
+
+// ---------------------------
+// Activity Log (Head Office oversight — theft/fraud prevention)
+// ---------------------------
+model tbl_activity_log {
+  log_id      Int      @id @default(autoincrement())
+  shop_id     Int?     // null = platform-level action (e.g. Head Office registering a franchise)
+  user_email  String   @db.VarChar(100)
+  user_name   String   @db.VarChar(100)
+  action      String   @db.VarChar(60)    // e.g. 'sale.create', 'refund.process', 'order.cancel', 'damage.record', 'ledger.transaction', 'user.create'
+  entity_type String   @db.VarChar(60)    // e.g. 'order', 'return', 'ledger', 'product', 'user'
+  entity_id   String   @db.VarChar(60)
+  description String   @db.Text
+  created_at  DateTime @default(now()) @db.Timestamp(0)
+
+  shop tbl_shop? @relation(fields: [shop_id], references: [shop_id])
+
+  @@index([shop_id])
+  @@index([created_at])
+  @@index([action])
+  @@map("tbl_activity_log")
+}
+
+// ---------------------------
+// Purchase Batch
+// ---------------------------
+model tbl_purchase_batch {
+  batch_id          Int      @id @default(autoincrement())
+  purchase_id       Int
+  product_id        Int
+  shop_id           Int      @default(1)
+  product_code      String   @db.VarChar(100)
+  product_name      String   @db.VarChar(128)
+  batch_number      String   @db.VarChar(100)
+  qty               Decimal  @db.Decimal(12,3)
+  qty_remaining     Decimal  @db.Decimal(12,3)
+  buying_price      Decimal  @db.Decimal(10,2)
+  selling_price     Decimal  @db.Decimal(10,2)
+  expiry_date       DateTime? @db.Date
+  manufacture_date  DateTime? @db.Date
+  purchase_date     DateTime @default(now()) @db.Timestamp(0)
+  is_active         Boolean  @default(true)
+
+  purchase tbl_purchase @relation(fields: [purchase_id], references: [purchase_id])
+  product  tbl_product  @relation(fields: [product_id], references: [product_id])
+  shop     tbl_shop     @relation(fields: [shop_id], references: [shop_id])
+
+  @@index([shop_id])
+  @@map("tbl_purchase_batch")
+}
+
+// Generic photo attachments — one table covers tailor orders (fabric/
+// garment photos), damage products, returns/exchanges, and warehouse
+// stock adjustments (condition photos), keyed by entity_type + entity_id
+// instead of a separate photos table per feature.
+model tbl_entity_photo {
+  photo_id    Int      @id @default(autoincrement())
+  entity_type String   @db.VarChar(30) // 'tailor_order' | 'damage_product' | 'return' | 'warehouse_stock'
+  entity_id   Int
+  file_name   String   @db.VarChar(255)
+  caption     String?  @db.VarChar(255)
+  uploaded_by String   @db.VarChar(100)
+  uploaded_at DateTime @default(now()) @db.Timestamp(0)
+
+  @@index([entity_type, entity_id])
+  @@map("tbl_entity_photo")
+}
+
+// Tracks every login attempt (success or failure) for brute-force
+// protection — checked in auth.ts before validating credentials, so an
+// attacker can't even test password guesses once a threshold is hit,
+// regardless of whether a guess happens to be correct.
+model tbl_login_attempt {
+  attempt_id   Int      @id @default(autoincrement())
+  email        String   @db.VarChar(150)
+  ip_address   String   @db.VarChar(64)
+  success      Boolean
+  attempted_at DateTime @default(now()) @db.Timestamp(0)
+
+  @@index([email, attempted_at])
+  @@index([ip_address, attempted_at])
+  @@map("tbl_login_attempt")
+}
+
+// Tracks card-scan lookup attempts at checkout, for rate limiting —
+// deliberately does NOT store which card number was attempted (only
+// success/failure + IP), so this log itself never becomes a list of
+// guessed/valid card numbers sitting in the database.
+model tbl_card_scan_attempt {
+  attempt_id   Int      @id @default(autoincrement())
+  ip_address   String   @db.VarChar(64)
+  success      Boolean
+  attempted_at DateTime @default(now()) @db.Timestamp(0)
+
+  @@index([ip_address, attempted_at])
+  @@map("tbl_card_scan_attempt")
+}
+
+// Goods Receive Note — a unified record of every time stock physically
+// arrives at a warehouse, regardless of source (supplier purchase,
+// transfer from another warehouse/franchise, or a manual correction).
+// Head Office can see every GRN network-wide; each warehouse sees its own.
+model tbl_grn {
+  grn_id              Int      @id @default(autoincrement())
+  grn_number          String   @unique @db.VarChar(60)
+  shop_id             Int      // the warehouse receiving stock
+  source_type         String   @db.VarChar(30) // 'supplier_purchase' | 'transfer' | 'manual_adjustment'
+  source_reference    Int?     // purchase_id or transfer_id this GRN was generated from — null for manual adjustments
+  source_description  String   @db.VarChar(255) // e.g. supplier name, "Transfer from Bara Franchise", "Manual Stock Correction"
+  received_by         String   @db.VarChar(100)
+  notes               String?  @db.Text
+  created_at          DateTime @default(now()) @db.Timestamp(0)
+
+  shop  tbl_shop      @relation(fields: [shop_id], references: [shop_id])
+  items tbl_grn_item[]
+
+  @@index([shop_id])
+  @@index([source_type])
+  @@map("tbl_grn")
+}
+
+model tbl_grn_item {
+  grn_item_id Int      @id @default(autoincrement())
+  grn_id      Int
+  product_id  Int
+  quantity    Decimal  @db.Decimal(10,2)
+  unit_cost   Decimal? @db.Decimal(10,2)
+
+  grn     tbl_grn     @relation(fields: [grn_id], references: [grn_id], onDelete: Cascade)
+  product tbl_product @relation(fields: [product_id], references: [product_id])
+
+  @@index([grn_id])
+  @@map("tbl_grn_item")
+}
+
+// One row per order submitted from a browser with a client-generated key.
+// Lets the POS retry a submission safely after a dropped connection: if the
+// first attempt actually reached the server, the retry returns the stored
+// result instead of creating a second order/purchase.
+model tbl_client_submission {
+  submission_id Int      @id @default(autoincrement())
+  client_key    String   @unique @db.VarChar(64)
+  kind          String   @db.VarChar(24)
+  user_id       String   @db.VarChar(40)
+  status        String   @default("processing") @db.VarChar(12) // processing | done
+  result        Json?
+  created_at    DateTime @default(now()) @db.Timestamp(0)
+
+  @@index([created_at])
+  @@map("tbl_client_submission")
+}
+
+
+// ===========================================================================
+// SaaS: tenants (customer accounts), plans, subscriptions, payments
+// ===========================================================================
+
+// One row per paying customer (a business that may own several shops).
+// status drives access: trial/active/past_due may log in; suspended/cancelled may not.
+model tbl_tenant {
+  tenant_id            Int       @id @default(autoincrement())
+  tenant_code          String    @unique @db.VarChar(40)  // URL-safe id, also prefixes generated shop codes
+  business_name        String    @db.VarChar(150)
+  owner_name           String?   @db.VarChar(100)
+  owner_email          String    @db.VarChar(150)
+  owner_phone          String?   @db.VarChar(40)
+  status               String    @default("trial") @db.VarChar(20) // trial | active | past_due | suspended | cancelled
+  plan_id              Int?
+  billing_cycle        String    @default("monthly") @db.VarChar(20) // monthly | semiannual | yearly
+  trial_ends_at        DateTime? @db.Timestamp(0)
+  current_period_start DateTime? @db.Timestamp(0)
+  current_period_end   DateTime? @db.Timestamp(0)   // paid-through date; access continues for grace_days after it
+  grace_days           Int       @default(3)
+  auto_block           Boolean   @default(true)     // false = never auto-suspend (e.g. a free/partner account)
+  tailor_enabled       Boolean   @default(false)    // Tailor module on/off; only the platform owner changes it
+  fbr_enabled          Boolean   @default(false)    // FBR (Pakistan) POS invoice reporting on/off; only the platform owner changes it
+  business_type        String    @default("general") @db.VarChar(20) // main type chosen at signup (each shop also has its own)
+  restaurant_enabled   Boolean   @default(false)    // restaurant module (tables, KOT, waiter screen, recipes, expenses & P&L); platform owner switches it
+  instalments_enabled  Boolean   @default(false)    // instalment (qist) sales module on/off; only the platform owner changes it
+  is_demo              Boolean   @default(false)    // self-signup demo (short trial with sample data and the step-by-step guide)
+  demo_seed            String?   @db.Text           // JSON ids of the sample rows, so "Start fresh" can remove exactly those
+  email_verified_at    DateTime? @db.Timestamp(0)   // null = owner has not clicked the signup link yet (login is refused)
+  suspended_at         DateTime? @db.Timestamp(0)
+  suspend_reason       String?   @db.VarChar(255)
+  admin_notes          String?   @db.Text
+  created_at           DateTime  @default(now()) @db.Timestamp(0)
+  updated_at           DateTime  @updatedAt @db.Timestamp(0)
+
+  plan     tbl_plan?                @relation(fields: [plan_id], references: [plan_id])
+  shops    tbl_shop[]
+  users    User[]
+  payments tbl_payment[]
+  events   tbl_subscription_event[]
+
+  @@index([status, current_period_end])
+  @@index([plan_id])
+  @@map("tbl_tenant")
+}
+
+model tbl_plan {
+  plan_id          Int      @id @default(autoincrement())
+  plan_code        String   @unique @db.VarChar(40)
+  name             String   @db.VarChar(100)
+  description      String?  @db.VarChar(255)
+  price_monthly    Decimal  @db.Decimal(12, 2)
+  price_semiannual Decimal  @db.Decimal(12, 2)
+  price_yearly     Decimal  @db.Decimal(12, 2)
+  max_shops        Int      @default(1)   // 0 = unlimited
+  max_users        Int      @default(5)   // 0 = unlimited
+  is_active        Boolean  @default(true)
+  sort_order       Int      @default(0)
+  created_at       DateTime @default(now()) @db.Timestamp(0)
+
+  tenants  tbl_tenant[]
+  payments tbl_payment[]
+
+  @@map("tbl_plan")
+}
+
+// Every attempt to pay, whatever the channel. A row is created as 'pending'
+// when checkout starts and flipped to 'paid' exactly once (by webhook or by
+// the platform admin confirming a manual transfer) — that flip is what
+// extends the tenant's subscription, so a repeated webhook can't double-extend.
+model tbl_payment {
+  payment_id      Int       @id @default(autoincrement())
+  reference       String    @unique @db.VarChar(60)   // our order id sent to the gateway, e.g. INV-12-20261103-ab12cd
+  tenant_id       Int
+  plan_id         Int?
+  billing_cycle   String    @db.VarChar(20)
+  months          Int
+  amount          Decimal   @db.Decimal(12, 2)
+  currency        String    @default("PKR") @db.VarChar(5)
+  gateway         String    @db.VarChar(30)           // manual | bank_transfer | easypaisa | jazzcash | safepay | payfast
+  status          String    @default("pending") @db.VarChar(20) // pending | paid | failed | cancelled | rejected | refunded
+  gateway_txn_id  String?   @db.VarChar(120)
+  gateway_payload Json?                                // raw, signature-verified callback body — for disputes
+  proof_note      String?   @db.VarChar(500)           // e.g. bank/Easypaisa transaction id typed by the customer
+  proof_file      String?   @db.VarChar(200)           // screenshot of the transfer (private storage, served only to the owner and the platform admin)
+  proof_uploaded_at DateTime? @db.Timestamp(0)
+  payment_account_id Int?                              // which of the platform's accounts the customer says they paid into
+  reject_reason   String?   @db.VarChar(500)
+  created_by      String?   @db.VarChar(150)
+  confirmed_by    String?   @db.VarChar(150)
+  paid_at         DateTime? @db.Timestamp(0)
+  period_start    DateTime? @db.Timestamp(0)
+  period_end      DateTime? @db.Timestamp(0)
+  created_at      DateTime  @default(now()) @db.Timestamp(0)
+  updated_at      DateTime  @updatedAt @db.Timestamp(0)
+
+  tenant tbl_tenant @relation(fields: [tenant_id], references: [tenant_id])
+  plan   tbl_plan?  @relation(fields: [plan_id], references: [plan_id])
+
+  @@unique([gateway, gateway_txn_id])
+  @@index([tenant_id, status])
+  @@map("tbl_payment")
+}
+
+// Append-only audit trail of everything that changed a subscription.
+model tbl_subscription_event {
+  event_id   Int      @id @default(autoincrement())
+  tenant_id  Int
+  type       String   @db.VarChar(40) // created | payment_paid | extended | suspended | reactivated | past_due | plan_changed | reminder_sent
+  message    String   @db.VarChar(500)
+  actor      String   @db.VarChar(150) // email, 'system:cron', 'system:webhook'
+  created_at DateTime @default(now()) @db.Timestamp(0)
+
+  tenant tbl_tenant @relation(fields: [tenant_id], references: [tenant_id])
+
+  @@index([tenant_id, created_at])
+  @@map("tbl_subscription_event")
+}
+
+// Per-customer keys for the public API (/api/public/v1/*). Only a SHA-256 hash is stored; the plain key
+// is shown once at creation. Keys are high-entropy random strings, so a fast hash is appropriate.
+model tbl_api_key {
+  key_id       Int       @id @default(autoincrement())
+  tenant_id    Int
+  name         String    @db.VarChar(100)          // e.g. "Website order tracking"
+  key_prefix   String    @db.VarChar(16)           // first characters, so the owner can recognise a key
+  key_hash     String    @unique @db.VarChar(64)
+  scopes       String    @default("tailor:read") @db.VarChar(200)
+  created_by   String?   @db.VarChar(150)
+  created_at   DateTime  @default(now()) @db.Timestamp(0)
+  last_used_at DateTime? @db.Timestamp(0)
+  revoked_at   DateTime? @db.Timestamp(0)
+
+  @@index([tenant_id])
+  @@map("tbl_api_key")
+}
+
+
+// ---------------------------
+// FBR (Federal Board of Revenue, Pakistan) POS invoice reporting — optional module, switched on per customer by the platform owner
+// ---------------------------
+model tbl_fbr_setting {
+  fbr_setting_id  Int      @id @default(autoincrement())
+  shop_id         Int      @unique
+  active          Boolean  @default(false)               // the shop's own on/off, only usable while the customer's fbr_enabled is true
+  environment     String   @default("sandbox") @db.VarChar(12) // 'sandbox' | 'production'
+  pos_id          String   @default("") @db.VarChar(40)  // POS ID issued by FBR for this outlet
+  token_enc       String?  @db.Text                      // access token, AES-256-GCM encrypted with a key derived from NEXTAUTH_SECRET
+  seller_ntn      String?  @db.VarChar(30)
+  seller_name     String?  @db.VarChar(150)
+  endpoint_url    String?  @db.VarChar(300)              // optional override of the FBR PostData URL
+  default_pct_code String  @default("0000.0000") @db.VarChar(20) // HS/PCT code sent when a product has none
+  protocol        String   @default("di") @db.VarChar(8)   // 'di' = FBR Digital Invoicing API (PRAL spec v1.12) | 'ims' = older FBR POS (IMS PostData)
+  seller_province String?  @db.VarChar(60)                 // DI: e.g. "Sindh"
+  seller_address  String?  @db.VarChar(250)                // DI
+  scenario_id     String   @default("SN002") @db.VarChar(10) // DI sandbox only: SN002 = standard rate to unregistered buyer, SN026 = retailer to end consumer
+  sale_type       String   @default("Goods at standard rate (default)") @db.VarChar(120) // DI saleType
+  default_uom     String   @default("Numbers, pieces, units") @db.VarChar(80)            // DI uoM
+  created_at      DateTime @default(now()) @db.Timestamp(0)
+  updated_at      DateTime @updatedAt @db.Timestamp(0)
+
+  shop tbl_shop @relation(fields: [shop_id], references: [shop_id])
+
+  @@map("tbl_fbr_setting")
+}
+
+model tbl_fbr_invoice {
+  fbr_invoice_id     Int       @id @default(autoincrement())
+  shop_id            Int
+  source_key         String    @unique @db.VarChar(40)   // 'sale:<order_id>' | 'return:<return_id>' | 'exchange:<return_id>' — makes queueing idempotent
+  kind               String    @db.VarChar(12)           // 'sale' | 'return' | 'exchange'
+  order_id           Int?
+  return_id          Int?
+  usin               String    @db.VarChar(60)           // our unique sale number sent to FBR
+  ref_usin           String?   @db.VarChar(60)           // the original sale's USIN, for credit notes
+  status             String    @default("pending") @db.VarChar(12) // 'pending' | 'submitted' | 'failed'
+  attempts           Int       @default(0)
+  next_attempt_at    DateTime? @db.Timestamp(0)
+  fbr_invoice_number String?   @db.VarChar(80)
+  response_code      String?   @db.VarChar(20)
+  response_text      String?   @db.Text
+  last_error         String?   @db.Text
+  payload_json       String    @db.LongText
+  submitted_at       DateTime? @db.Timestamp(0)
+  created_at         DateTime  @default(now()) @db.Timestamp(0)
+  updated_at         DateTime  @updatedAt @db.Timestamp(0)
+
+  shop tbl_shop @relation(fields: [shop_id], references: [shop_id])
+
+  @@index([shop_id, status])
+  @@index([status, next_attempt_at])
+  @@index([order_id])
+  @@map("tbl_fbr_invoice")
+}
+
+// Where customers can send money by hand (bank account, Easypaisa / JazzCash wallet, …). Managed by the platform owner.
+model tbl_payment_account {
+  payment_account_id Int      @id @default(autoincrement())
+  kind               String   @db.VarChar(20)   // bank | easypaisa | jazzcash | other
+  provider           String   @db.VarChar(100)  // bank name, e.g. "Meezan Bank", or "Easypaisa"
+  account_title      String   @db.VarChar(150)
+  account_number     String   @db.VarChar(60)
+  iban               String?  @db.VarChar(40)
+  branch             String?  @db.VarChar(150)
+  instructions       String?  @db.VarChar(500)
+  is_active          Boolean  @default(true)
+  sort_order         Int      @default(0)
+  created_at         DateTime @default(now()) @db.Timestamp(0)
+  updated_at         DateTime @updatedAt @db.Timestamp(0)
+
+  @@map("tbl_payment_account")
+}
+
+// ---------------------------
+// Instalment (qist) sales — optional module, switched on per customer by the platform owner
+// ---------------------------
+model tbl_instalment_plan {
+  plan_id            Int       @id @default(autoincrement())
+  shop_id            Int
+  plan_no            String    @db.VarChar(40)            // e.g. INS-0001, per shop
+  order_id           Int?                                  // the sale (stock + invoice) behind this plan
+  customer_id        Int?
+  buyer_name         String    @db.VarChar(120)
+  buyer_phone        String    @db.VarChar(30)
+  buyer_cnic         String?   @db.VarChar(20)
+  buyer_email        String?   @db.VarChar(120)
+  buyer_address      String?   @db.VarChar(300)
+  guarantor_name     String?   @db.VarChar(120)
+  guarantor_phone    String?   @db.VarChar(30)
+  guarantor_cnic     String?   @db.VarChar(20)
+  guarantor_address  String?   @db.VarChar(300)
+  item_summary       String    @db.VarChar(500)
+  cash_price         Decimal   @db.Decimal(12, 2)          // what the goods cost on the sale
+  down_payment       Decimal   @db.Decimal(12, 2)
+  markup_type        String    @default("percent") @db.VarChar(10) // percent | fixed
+  markup_value       Decimal   @db.Decimal(12, 2)
+  markup_amount      Decimal   @db.Decimal(12, 2)
+  total_payable      Decimal   @db.Decimal(12, 2)          // cash price + markup (incl. down payment)
+  instalment_count   Int
+  frequency          String    @db.VarChar(10)             // monthly | biweekly | weekly
+  first_due_date     DateTime  @db.Date
+  late_fee_amount    Decimal   @default(0) @db.Decimal(12, 2)
+  late_fee_after_days Int      @default(3)
+  status             String    @default("active") @db.VarChar(12) // active | completed | defaulted | cancelled
+  notes              String?   @db.Text
+  created_by         String    @db.VarChar(120)
+  created_at         DateTime  @default(now()) @db.Timestamp(0)
+  updated_at         DateTime  @updatedAt @db.Timestamp(0)
+
+  shop        tbl_shop                 @relation(fields: [shop_id], references: [shop_id])
+  instalments tbl_instalment[]
+  payments    tbl_instalment_payment[]
+
+  @@unique([shop_id, plan_no])
+  @@index([shop_id, status])
+  @@map("tbl_instalment_plan")
+}
+
+model tbl_instalment {
+  instalment_id    Int       @id @default(autoincrement())
+  plan_id          Int
+  seq              Int
+  due_date         DateTime  @db.Date
+  amount           Decimal   @db.Decimal(12, 2)
+  late_fee         Decimal   @default(0) @db.Decimal(12, 2)
+  paid_amount      Decimal   @default(0) @db.Decimal(12, 2)
+  status           String    @default("due") @db.VarChar(10)   // due | partial | paid
+  paid_at          DateTime? @db.Timestamp(0)
+  last_reminder    String?   @db.VarChar(40)                    // which automatic reminder was sent last (no duplicates)
+  last_reminder_at DateTime? @db.Timestamp(0)
+
+  plan tbl_instalment_plan @relation(fields: [plan_id], references: [plan_id])
+
+  @@unique([plan_id, seq])
+  @@index([due_date, status])
+  @@map("tbl_instalment")
+}
+
+model tbl_instalment_payment {
+  payment_id  Int      @id @default(autoincrement())
+  plan_id     Int
+  receipt_no  String   @db.VarChar(40)
+  amount      Decimal  @db.Decimal(12, 2)
+  method      String   @db.VarChar(20)    // cash | bank | easypaisa | jazzcash | card | down_payment
+  note        String?  @db.VarChar(300)
+  received_by String   @db.VarChar(120)
+  received_at DateTime @default(now()) @db.Timestamp(0)
+
+  plan tbl_instalment_plan @relation(fields: [plan_id], references: [plan_id])
+
+  @@index([plan_id])
+  @@map("tbl_instalment_payment")
+}
+
+// Reminder + message settings, one row per customer account.
+model tbl_instalment_setting {
+  setting_id          Int      @id @default(autoincrement())
+  remind_days_before  Int      @default(2)
+  remind_on_due_day   Boolean  @default(true)
+  overdue_every_days  Int      @default(3)     // repeat overdue reminders every N days (0 = once)
+  overdue_max         Int      @default(5)
+  email_enabled       Boolean  @default(true)
+  sms_enabled         Boolean  @default(false)
+  sms_url_enc         String?  @db.Text        // SMS gateway URL template (contains the API key) — encrypted
+  sms_method          String   @default("GET") @db.VarChar(6)
+  sms_body            String?  @db.Text        // POST body template; {phone} {message}
+  message_due         String?  @db.Text
+  message_overdue     String?  @db.Text
+  default_markup      Decimal  @default(0) @db.Decimal(6, 2)
+  default_late_fee    Decimal  @default(0) @db.Decimal(12, 2)
+  updated_at          DateTime @updatedAt @db.Timestamp(0)
+
+  tenant_id Int? @unique
+  @@map("tbl_instalment_setting")
+}
+
+
+// ─────────────────────────── Restaurant module ───────────────────────────
+model tbl_rest_area {
+  area_id    Int      @id @default(autoincrement())
+  shop_id    Int
+  name       String   @db.VarChar(60)
+  sort       Int      @default(0)
+  tables     tbl_rest_table[]
+  @@index([shop_id])
+  @@map("tbl_rest_area")
+}
+
+model tbl_rest_table {
+  table_id   Int      @id @default(autoincrement())
+  shop_id    Int
+  area_id    Int?
+  name       String   @db.VarChar(30)
+  seats      Int      @default(4)
+  sort       Int      @default(0)
+  active     Boolean  @default(true)
+  area       tbl_rest_area? @relation(fields: [area_id], references: [area_id], onDelete: SetNull)
+  @@index([shop_id])
+  @@map("tbl_rest_table")
+}
+
+/// An open bill ("ticket") — becomes a normal sale (tbl_order) when it is paid.
+model tbl_rest_ticket {
+  ticket_id        Int      @id @default(autoincrement())
+  shop_id          Int
+  ticket_no        Int
+  order_type       String   @default("dine_in") @db.VarChar(12) // dine_in | takeaway | delivery
+  table_id         Int?
+  guests           Int      @default(0)
+  waiter           String   @default("") @db.VarChar(100)
+  customer_name    String   @default("") @db.VarChar(120)
+  customer_phone   String   @default("") @db.VarChar(30)
+  delivery_address String   @default("") @db.VarChar(300)
+  rider            String   @default("") @db.VarChar(100)
+  delivery_charge  Decimal  @default(0) @db.Decimal(10, 2)
+  service_pct      Decimal  @default(0) @db.Decimal(5, 2)        // service charge % (copied from the shop's setting when a dine-in order opens; can be waived)
+  status           String   @default("open") @db.VarChar(10)    // open | billed | cancelled
+  delivery_status  String   @default("") @db.VarChar(15)        // '' | preparing | out | delivered
+  rider_user_id    String?  @db.VarChar(191)   // the rider's login (riders use the Rider App)
+  delivery_lat     Decimal? @db.Decimal(10, 7) // customer's location (shared from the link sent on WhatsApp)
+  delivery_lng     Decimal? @db.Decimal(10, 7)
+  location_token   String?  @unique @db.VarChar(40)
+  location_at      DateTime? @db.Timestamp(0)
+  picked_at        DateTime? @db.Timestamp(0)
+  delivered_at     DateTime? @db.Timestamp(0)
+  cash_collected   Decimal  @default(0) @db.Decimal(10, 2) // cash the rider collected from the customer
+  cash_settled     Boolean  @default(false)               // rider handed that cash to the shop
+  delivery_issue   String   @default("") @db.VarChar(200)  // why a delivery came back (customer not home, refused…)
+  door_method      String   @default("") @db.VarChar(20)    // paid at the door by: easypaisa | jazzcash | bank | card | other ('' = cash)
+  door_ref         String   @default("") @db.VarChar(80)    // transaction ID the customer showed
+  door_amount      Decimal  @default(0) @db.Decimal(10, 2) // amount paid online / by card
+  note             String   @default("") @db.VarChar(300)
+  order_id         Int?
+  created_at       DateTime @default(now()) @db.Timestamp(0)
+  updated_at       DateTime @updatedAt @db.Timestamp(0)
+  items            tbl_rest_ticket_item[]
+  kots             tbl_rest_kot[]
+  @@index([shop_id, status])
+  @@map("tbl_rest_ticket")
+}
+
+model tbl_rest_ticket_item {
+  item_id      Int      @id @default(autoincrement())
+  ticket_id    Int
+  product_id   Int
+  product_name String   @db.VarChar(128)
+  qty          Decimal  @db.Decimal(12, 3)
+  price        Decimal  @db.Decimal(10, 2)
+  note         String   @default("") @db.VarChar(200)
+  kot_id       Int?     // null = not sent to the kitchen yet
+  void         Boolean  @default(false)
+  done_at      DateTime? @db.Timestamp(0) // kitchen ticked this item as done
+  stock_used   Boolean  @default(false) // its recipe's ingredients were taken out of stock (when it went to the kitchen)
+  ticket       tbl_rest_ticket @relation(fields: [ticket_id], references: [ticket_id], onDelete: Cascade)
+  @@index([ticket_id])
+  @@map("tbl_rest_ticket_item")
+}
+
+model tbl_rest_kot {
+  kot_id     Int      @id @default(autoincrement())
+  ticket_id  Int
+  kot_no     Int
+  created_by String   @default("") @db.VarChar(100)
+  created_at DateTime @default(now()) @db.Timestamp(0)
+  ready_at   DateTime? @db.Timestamp(0)                         // kitchen pressed "Ready"
+  started_at DateTime? @db.Timestamp(0)                         // kitchen pressed "Start" (cooking)
+  served_at  DateTime? @db.Timestamp(0)                         // served to the table / handed to the rider or customer
+  ticket     tbl_rest_ticket @relation(fields: [ticket_id], references: [ticket_id], onDelete: Cascade)
+  @@index([ticket_id])
+  @@map("tbl_rest_kot")
+}
+
+/// Recipe line: making 1 of the dish uses `qty` of the ingredient (in the ingredient's own unit).
+model tbl_recipe {
+  recipe_id     Int     @id @default(autoincrement())
+  dish_id       Int
+  ingredient_id Int
+  qty           Decimal @db.Decimal(12, 3)
+  tenant_id     Int?
+  @@unique([dish_id, ingredient_id])
+  @@index([tenant_id])
+  @@map("tbl_recipe")
+}
+
+model tbl_expense {
+  expense_id   Int      @id @default(autoincrement())
+  shop_id      Int
+  expense_date DateTime @db.Date
+  category     String   @db.VarChar(60)
+  amount       Decimal  @db.Decimal(12, 2)
+  method       String   @default("cash") @db.VarChar(20)
+  note         String   @default("") @db.VarChar(300)
+  created_by   String   @default("") @db.VarChar(100)
+  created_at   DateTime @default(now()) @db.Timestamp(0)
+  @@index([shop_id, expense_date])
+  @@map("tbl_expense")
+}
+
+model tbl_rest_setting {
+  setting_id       Int     @id @default(autoincrement())
+  shop_id          Int     @unique
+  service_pct      Decimal @default(0) @db.Decimal(5, 2)  // service charge % on dine-in bills
+  service_takeaway Boolean @default(false)                 // also on takeaway / delivery
+  delivery_charge  Decimal @default(0) @db.Decimal(10, 2) // default delivery charge
+  kds_warn_min     Int     @default(10)  // kitchen screen: ticket turns amber after this many minutes
+  kds_late_min     Int     @default(20)  // … and red after this many
+  delivery_late_min Int    @default(45)  // dispatch board: delivery is late after this many minutes from order
+  @@map("tbl_rest_setting")
+}
+
+/// A rider's duty status and last known position (from the Rider App while on duty).
+model tbl_rest_rider {
+  rider_id Int       @id @default(autoincrement())
+  shop_id  Int
+  user_id  String    @db.VarChar(191)
+  on_duty  Boolean   @default(false)
+  lat      Decimal?  @db.Decimal(10, 7)
+  lng      Decimal?  @db.Decimal(10, 7)
+  seen_at  DateTime? @db.Timestamp(0)
+  duty_at  DateTime? @db.Timestamp(0)
+  @@unique([shop_id, user_id])
+  @@map("tbl_rest_rider")
+}
+
+/// Platform-wide settings set by the platform owner in the portal. A value here overrides the same-named .env variable.
+/// Secrets are stored encrypted (secret = true) and never sent back to the browser.
+model tbl_platform_setting {
+  setting_key String   @id @db.VarChar(64)
+  value       String   @db.Text
+  secret      Boolean  @default(false)
+  updated_by  String   @default("") @db.VarChar(191)
+  updated_at  DateTime @updatedAt @db.Timestamp(0)
+  @@map("tbl_platform_setting")
+}
+
+/// Forgot-password links: only a hash of the token is stored; single use; expires after 1 hour.
+model tbl_password_reset {
+  token_hash String   @id @db.VarChar(64)
+  user_id    String   @db.VarChar(191)
+  expires_at DateTime @db.Timestamp(0)
+  used_at    DateTime? @db.Timestamp(0)
+  ip_address String   @default("") @db.VarChar(64)
+  created_at DateTime @default(now()) @db.Timestamp(0)
+  @@index([user_id])
+  @@map("tbl_password_reset")
+}
+
+/// Warranty / guarantee claim: a customer brings back a faulty item.
+model tbl_warranty_claim {
+  claim_id           Int       @id @default(autoincrement())
+  shop_id            Int
+  claim_no           String    @db.VarChar(30)
+  order_id           Int?
+  order_details_id   Int?
+  order_number       String    @default("") @db.VarChar(60)
+  product_id         Int?
+  product_name       String    @db.VarChar(200)
+  serial_no          String    @default("") @db.VarChar(300)
+  customer_name      String    @default("") @db.VarChar(120)
+  customer_phone     String    @default("") @db.VarChar(30)
+  warranty_label     String    @default("") @db.VarChar(80)
+  warranty_until     DateTime? @db.Date
+  in_warranty        Boolean   @default(true)
+  problem            String    @db.VarChar(500)
+  item_condition     String    @default("") @db.VarChar(300) // what came with it: box, charger, scratches…
+  action             String    @default("repair") @db.VarChar(12) // repair | replace | refund | check
+  status             String    @default("received") @db.VarChar(12) // received | sent | ready | returned | rejected
+  sent_to            String    @default("") @db.VarChar(120)
+  resolution         String    @default("") @db.VarChar(300)
+  replacement_serial String    @default("") @db.VarChar(120)
+  from_stock         Boolean   @default(false) // replacement taken out of the shop's stock
+  charges            Decimal   @default(0) @db.Decimal(12, 2) // charged to the customer (out of warranty)
+  received_by        String    @default("") @db.VarChar(120)
+  created_at         DateTime  @default(now()) @db.Timestamp(0)
+  updated_at         DateTime  @default(now()) @updatedAt @db.Timestamp(0)
+  sent_at            DateTime? @db.Timestamp(0)
+  ready_at           DateTime? @db.Timestamp(0)
+  closed_at          DateTime? @db.Timestamp(0)
+
+  @@unique([shop_id, claim_no])
+  @@index([shop_id, status])
+  @@map("tbl_warranty_claim")
+}
+
+/// Staff on the payroll (with or without a login).
+model tbl_staff {
+  staff_id       Int       @id @default(autoincrement())
+  shop_id        Int
+  name           String    @db.VarChar(100)
+  phone          String    @default("") @db.VarChar(30)
+  job            String    @default("") @db.VarChar(60) // salesman, baker, cook, rider…
+  user_id        String?   @db.VarChar(191) // their login, if they have one
+  monthly_salary Decimal   @default(0) @db.Decimal(12, 2)
+  joined_on      DateTime? @db.Date
+  is_active      Boolean   @default(true)
+  created_at     DateTime  @default(now()) @db.Timestamp(0)
+  @@index([shop_id])
+  @@map("tbl_staff")
+}
+
+/// Salary, advance, bonus or deduction for one staff member and month. Money paid out is also an expense row.
+model tbl_salary_entry {
+  entry_id   Int      @id @default(autoincrement())
+  shop_id    Int
+  staff_id   Int
+  month      String   @db.VarChar(7) // YYYY-MM
+  kind       String   @db.VarChar(12) // salary | advance | bonus | deduction
+  amount     Decimal  @db.Decimal(12, 2)
+  method     String   @default("cash") @db.VarChar(20)
+  paid_on    DateTime @db.Date
+  note       String   @default("") @db.VarChar(200)
+  expense_id Int?
+  created_by String   @default("") @db.VarChar(100)
+  created_at DateTime @default(now()) @db.Timestamp(0)
+  @@index([shop_id, month])
+  @@index([staff_id])
+  @@map("tbl_salary_entry")
+}
+
+/// Bakery: a batch baked (adds stock, uses ingredients) or stock thrown away (stale, broken, given free).
+model tbl_bake_batch {
+  batch_id   Int      @id @default(autoincrement())
+  shop_id    Int
+  product_id Int
+  kind       String   @default("made") @db.VarChar(8) // made | waste
+  qty        Decimal  @db.Decimal(12, 2)
+  unit_cost  Decimal  @default(0) @db.Decimal(12, 2)
+  made_on    DateTime @db.Date
+  reason     String   @default("") @db.VarChar(120)
+  created_by String   @default("") @db.VarChar(100)
+  created_at DateTime @default(now()) @db.Timestamp(0)
+  @@index([shop_id, made_on])
+  @@map("tbl_bake_batch")
+}
+
+/// Bakery: custom cake / bulk order booked with an advance, delivered on a date.
+model tbl_cake_order {
+  cake_id       Int       @id @default(autoincrement())
+  shop_id       Int
+  order_no      Int
+  customer_name String    @db.VarChar(120)
+  customer_phone String   @default("") @db.VarChar(30)
+  product_id    Int?
+  item          String    @db.VarChar(160) // "Chocolate fudge cake"
+  weight_kg     Decimal   @default(0) @db.Decimal(8, 2)
+  qty           Decimal   @default(1) @db.Decimal(10, 2)
+  flavour       String    @default("") @db.VarChar(80)
+  message       String    @default("") @db.VarChar(120) // written on the cake
+  design        String    @default("") @db.VarChar(300)
+  due_at        DateTime  @db.DateTime(0)
+  delivery      Boolean   @default(false)
+  address       String    @default("") @db.VarChar(300)
+  total         Decimal   @db.Decimal(12, 2)
+  advance       Decimal   @default(0) @db.Decimal(12, 2)
+  advance_method String   @default("cash") @db.VarChar(20)
+  status        String    @default("booked") @db.VarChar(12) // booked | baking | ready | delivered | cancelled
+  sale_order_id Int?
+  cancel_reason String    @default("") @db.VarChar(200)
+  created_by    String    @default("") @db.VarChar(100)
+  created_at    DateTime  @default(now()) @db.Timestamp(0)
+  delivered_at  DateTime? @db.Timestamp(0)
+  @@index([shop_id, status])
+  @@index([shop_id, due_at])
+  @@map("tbl_cake_order")
+}
+
+/// Money paid to a supplier — when buying (purchase_id set) or later against what is owed.
+model tbl_supplier_payment {
+  payment_id  Int      @id @default(autoincrement())
+  shop_id     Int
+  supplier_id Int
+  purchase_id Int?
+  amount      Decimal  @db.Decimal(12, 2)
+  method      String   @default("cash") @db.VarChar(20)
+  note        String?  @db.VarChar(300)
+  paid_on     DateTime @db.Date
+  created_by  String   @db.VarChar(100)
+  created_at  DateTime @default(now()) @db.Timestamp(0)
+
+  @@index([shop_id])
+  @@index([supplier_id])
+  @@index([purchase_id])
+  @@map("tbl_supplier_payment")
+}

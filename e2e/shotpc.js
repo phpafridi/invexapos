@@ -1,0 +1,23 @@
+const { chromium } = require('playwright'); const { execSync } = require('child_process');
+const sql = (q) => execSync(`mysql -uroot app_e2e -N -e "${q}"`).toString().trim();
+(async () => {
+  sql(`DELETE FROM tbl_login_attempt`);
+  const EM = sql(`SELECT owner_email FROM tbl_tenant WHERE owner_email LIKE 'pur1%' ORDER BY tenant_id DESC LIMIT 1`);
+  const tid = sql(`SELECT tenant_id FROM tbl_tenant WHERE owner_email='${EM}'`); const slug = sql(`SELECT login_slug FROM tbl_shop WHERE tenant_id=${tid} LIMIT 1`);
+  const br = await chromium.launch(); const c = await br.newContext({ viewport: { width: 1400, height: 950 } });
+  await c.addInitScript(() => { try { localStorage.setItem('invexa:tour:off', '1') } catch {} });
+  const p = await c.newPage(); await p.goto(`http://localhost:3100/login/${slug}`, { waitUntil: 'networkidle' });
+  await p.fill('input[name=email]', EM); await p.fill('input[name=password]', 'ShopPass12345'); await p.click('button[type=submit]'); await p.waitForURL(u => !u.pathname.startsWith('/login'));
+  const D = process.argv[2];
+  await p.goto('http://localhost:3100/dashboard/restaurant/purchases', { waitUntil: 'networkidle' }); await p.waitForTimeout(1200); await p.screenshot({ path: D + '/pc_list.png' });
+  await p.click('[data-testid=pc-tab-sup]'); await p.waitForTimeout(600); await p.screenshot({ path: D + '/pc_sup.png' });
+  await p.click('[data-testid=pc-tab-inv]'); await p.locator('[data-testid^=pc-view-]').first().click(); await p.waitForTimeout(800); await p.screenshot({ path: D + '/pc_view.png' });
+  await p.keyboard.press('Escape'); await p.click('[data-testid=pc-new]'); await p.waitForTimeout(400);
+  const items = await p.locator('[data-testid=pc-item-0] option').evaluateAll(o => o.map(x => x.value).filter(v => /^\d+$/.test(v)));
+  const sups = await p.locator('[data-testid=pc-supplier] option').evaluateAll(o => o.map(x => x.value).filter(v => /^\d+$/.test(v)));
+  await p.selectOption('[data-testid=pc-supplier]', sups[0]); await p.fill('[data-testid=pc-billno]', 'A-1050');
+  await p.selectOption('[data-testid=pc-item-0]', items[0]); await p.fill('[data-testid=pc-qty-0]', '8'); await p.fill('[data-testid=pc-rate-0]', '1750');
+  await p.click('[data-testid=pc-addline]'); await p.selectOption('[data-testid=pc-item-1]', items[1]); await p.fill('[data-testid=pc-qty-1]', '4'); await p.fill('[data-testid=pc-rate-1]', '130');
+  await p.fill('[data-testid=pc-paid]', '10000'); await p.waitForTimeout(300); await p.screenshot({ path: D + '/pc_form.png' });
+  await br.close();
+})();
